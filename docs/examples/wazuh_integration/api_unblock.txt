@@ -1,0 +1,160 @@
+# =============================================================================
+# api_unblock.txt — Desbloqueo manual via Wazuh API
+#
+# Permite desbloquear IPs y dominios sin esperar el timeout configurado.
+# Sufijo "0" en el nombre del comando indica DELETE (undo) al script AR.
+# Para bloques permanentes (ar_block_domain_perm) es la UNICA forma de
+# desbloquear sin intervenir manualmente en el agente.
+#
+# Requiere: Wazuh API accesible, credenciales de admin.
+# =============================================================================
+
+
+# ── 0. TOKEN ──────────────────────────────────────────────────────────────────
+
+TOKEN=$(curl -sk -u admin:PASSWORD \
+  -X POST "https://MANAGER:55000/security/user/authenticate?raw=true")
+
+
+# ── 1. DESBLOQUEAR IP ─────────────────────────────────────────────────────────
+
+# En un agente concreto (AGENT_ID = ID numerico, ej. "001")
+curl -sk -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  "https://MANAGER:55000/active-response?agents_list=AGENT_ID&pretty=true" \
+  -d '{
+    "command": "block-ip-linux-in0",
+    "arguments": [""],
+    "alert": {"data": {"srcip": "1.2.3.4"}}
+  }'
+
+# En todos los agentes del grupo (sin agents_list)
+curl -sk -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  "https://MANAGER:55000/active-response?pretty=true" \
+  -d '{
+    "command": "block-ip-linux-in0",
+    "arguments": [""],
+    "alert": {"data": {"srcip": "1.2.3.4"}}
+  }'
+
+# En varios agentes a la vez (lista separada por comas)
+curl -sk -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  "https://MANAGER:55000/active-response?agents_list=001,002,003&pretty=true" \
+  -d '{
+    "command": "block-ip-linux-in0",
+    "arguments": [""],
+    "alert": {"data": {"srcip": "1.2.3.4"}}
+  }'
+
+
+# ── 2. TABLA DE COMANDOS (sufijo 0 = delete/undo) ────────────────────────────
+#
+#  Bloqueo activo               Comando para desbloquear
+#  ─────────────────────────    ────────────────────────────
+#  block-ip-linux-in            block-ip-linux-in0
+#  block-ip-win-in              block-ip-win-in0
+#  netsh                        netsh0
+#  route-null                   route-null0          (Linux)
+#  win_route-null               win_route-null0      (Windows)
+#  block-domain_lin             block-domain_lin0
+#  block-domain_win             block-domain_win0
+#  firewall-drop                firewall-drop0       (built-in fallback)
+
+
+# ── 3. DESBLOQUEAR DOMINIO ────────────────────────────────────────────────────
+
+# El dominio va en arguments[], no en alert.data
+# Linux
+curl -sk -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  "https://MANAGER:55000/active-response?pretty=true" \
+  -d '{
+    "command": "block-domain_lin0",
+    "arguments": ["dominio.malicioso.com"],
+    "alert": {"data": {"srcip": "0.0.0.0"}}
+  }'
+
+# Windows
+curl -sk -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  "https://MANAGER:55000/active-response?pretty=true" \
+  -d '{
+    "command": "block-domain_win0",
+    "arguments": ["dominio.malicioso.com"],
+    "alert": {"data": {"srcip": "0.0.0.0"}}
+  }'
+
+# Ambas plataformas a la vez (dos llamadas o un agente de cada tipo)
+# No existe un comando unico multiplataforma — llamar a los dos.
+
+
+# ── 4. BLOQUES PERMANENTES (ar_block_domain_perm) ────────────────────────────
+#
+# Sin timeout → Wazuh nunca envia delete automatico.
+# El sufijo 0 via API es la unica forma de desbloquear sin tocar el agente.
+# Si el ejecutable no responde, limpiar manualmente:
+#
+# Linux:
+#   sed -i '/dominio.malicioso.com/d' /etc/hosts
+#
+# Windows (PowerShell en el agente):
+#   (Get-Content C:\Windows\System32\drivers\etc\hosts) |
+#     Where-Object {$_ -notmatch "dominio\.malicioso\.com"} |
+#     Set-Content C:\Windows\System32\drivers\etc\hosts
+#
+# Para eliminar de la CDB dominios_bloqueados (evita que se vuelva a bloquear):
+#   sed -i '/^dominio.malicioso.com:/d' /var/ossec/etc/lists/dominios_bloqueados
+#   /var/ossec/bin/wazuh-control reload
+
+
+# ── 5. DESBLOQUEAR RUTA NULA (route-null / win_route-null) ───────────────────
+
+# Linux — ruta nula salida
+curl -sk -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  "https://MANAGER:55000/active-response?agents_list=AGENT_ID&pretty=true" \
+  -d '{
+    "command": "route-null0",
+    "arguments": [""],
+    "alert": {"data": {"srcip": "1.2.3.4"}}
+  }'
+
+# Windows — ruta nula salida
+curl -sk -X PUT \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  "https://MANAGER:55000/active-response?agents_list=AGENT_ID&pretty=true" \
+  -d '{
+    "command": "win_route-null0",
+    "arguments": [""],
+    "alert": {"data": {"srcip": "1.2.3.4"}}
+  }'
+
+
+# ── 6. VERIFICAR BLOQUEOS ACTIVOS EN AGENTE ──────────────────────────────────
+
+# Linux: ver reglas iptables activas
+#   iptables -L INPUT -n -v | grep DROP
+#   iptables -L DOCKER-USER -n -v | grep DROP
+#   ip route show | grep blackhole
+
+# Windows: ver reglas firewall activas
+#   netsh advfirewall firewall show rule name=all | findstr "WAZUH"
+#   route print | findstr "0.0.0.0"
+
+# Log AR en manager:
+#   tail -f /var/ossec/logs/active-responses.log
+
+# Log AR en agente Linux:
+#   tail -f /var/ossec/logs/active-responses.log
+
+# Log AR en agente Windows:
+#   Get-Content "C:\Program Files (x86)\ossec-agent\active-response\active-responses.log" -Tail 50

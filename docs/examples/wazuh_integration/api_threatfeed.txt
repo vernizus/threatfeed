@@ -1,0 +1,138 @@
+# =============================================================================
+# api_threatfeed.txt — Alta MANUAL de IPs y dominios en el Threat Feed
+#                      a través de la API de Wazuh (Active Response)
+#
+# threatfeed-add-ip.sh y threatfeed-add-domain.sh funcionan en dos modos:
+#   - AUTOMÁTICO: los dispara una regla (ar_block / ar_block_domain). Sin argumentos:
+#     toman la IP/dominio de la alerta y la duración según el nivel. No hay que hacer nada.
+#   - MANUAL: los lanzas tú por la API con "arguments": [elemento, duración, comentario].
+#     Es lo que explica este fichero.
+#
+# Se ejecutan en el MANAGER: agents_list=000 (el propio manager). El script,
+# /var/ossec/etc/threatfeed.conf y el <command> en ossec.conf tienen que estar allí.
+# =============================================================================
+
+
+# ── 0. NOMBRE DEL COMANDO ─────────────────────────────────────────────────────
+#
+# La API usa el nombre que tiene registrado wazuh-execd: <name> del <command> + timeout.
+# Con <timeout_allowed>no</timeout_allowed> el timeout es 0:
+#
+#     threatfeed-add-ip0
+#     threatfeed-add-domain0
+#
+# Comprobarlo en el manager:
+#     grep threatfeed /var/ossec/etc/shared/ar.conf
+#     # threatfeed-add-ip0 - threatfeed-add-ip.sh - 0
+#
+# Alternativa que no depende de ar.conf (ejecuta el script por su nombre):
+#     "command": "!threatfeed-add-ip.sh"
+
+
+# ── 1. ARGUMENTOS ─────────────────────────────────────────────────────────────
+#
+#   "arguments": ["<elemento>", "<duración>", "<comentario>"]
+#
+#   elemento    IP, CIDR (192.0.2.0/24) o dominio. Obligatorio.
+#   duración    Opcional:
+#                 3600 · 30m · 1h · 24h · 7d   → temporary con esa duración
+#                 permanente                    → permanent
+#               Por defecto: IP 24h, dominio permanente.
+#   comentario  Opcional. Texto libre; puede ir en uno o varios elementos.
+#
+#   En el Threat Feed queda con source="wazuh-api-manual" y
+#   comment="Wazuh API (manual) | <comentario>". Las altas manuales no pasan por
+#   la deduplicación de 5 minutos (son una acción explícita del analista).
+
+
+# ── 2. DESDE EL DASHBOARD (Server management → Dev Tools) ─────────────────────
+
+# IP 24 h (por defecto)
+PUT /active-response?agents_list=000
+{
+  "command": "threatfeed-add-ip0",
+  "arguments": ["203.0.113.10"]
+}
+
+# IP 1 h con comentario
+PUT /active-response?agents_list=000
+{
+  "command": "threatfeed-add-ip0",
+  "arguments": ["203.0.113.10", "1h", "Fuerza bruta SSH vista en el firewall"]
+}
+
+# IP permanente
+PUT /active-response?agents_list=000
+{
+  "command": "threatfeed-add-ip0",
+  "arguments": ["203.0.113.10", "permanente", "C2 confirmado"]
+}
+
+# Rango CIDR 7 días
+PUT /active-response?agents_list=000
+{
+  "command": "threatfeed-add-ip0",
+  "arguments": ["192.0.2.0/24", "7d", "Rango de hosting usado en la campaña"]
+}
+
+# Dominio permanente (por defecto)
+PUT /active-response?agents_list=000
+{
+  "command": "threatfeed-add-domain0",
+  "arguments": ["phishing.example.net", "permanente", "Phishing reportado por el cliente"]
+}
+
+# Dominio 24 h
+PUT /active-response?agents_list=000
+{
+  "command": "threatfeed-add-domain0",
+  "arguments": ["sospechoso.example.org", "24h"]
+}
+
+
+# ── 3. DESDE LA LÍNEA DE COMANDOS (curl) ──────────────────────────────────────
+
+TOKEN=$(curl -sk -u USUARIO:PASSWORD -X POST \
+  "https://MANAGER:55000/security/user/authenticate?raw=true")
+
+curl -sk -X PUT "https://MANAGER:55000/active-response?agents_list=000&pretty=true" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"command": "threatfeed-add-ip0", "arguments": ["203.0.113.10", "24h", "Alta manual"]}'
+
+curl -sk -X PUT "https://MANAGER:55000/active-response?agents_list=000&pretty=true" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"command": "threatfeed-add-domain0", "arguments": ["phishing.example.net"]}'
+
+
+# ── 4. COMPROBAR ──────────────────────────────────────────────────────────────
+
+# En el manager:
+tail -5 /var/ossec/logs/active-responses.log
+#   threatfeed-add-ip: OK (manual): 203.0.113.10 → temporary 86400s | ocurrencias=1 | regla=manual
+#   threatfeed-add-domain: OK (manual): phishing.example.net → permanent | ocurrencias=1 | regla=manual
+
+# Mensajes de error y qué significan:
+#   "IP no encontrada o no valida ('...')"      → el primer argumento no es una IP/CIDR
+#   "Dominio no encontrado o no valido ('...')" → el primer argumento no es un dominio
+#   "ERROR HTTP 401"                            → THREATFEED_API_KEY incorrecta
+#   "ERROR HTTP 422"                            → el Threat Feed rechazó el dato (duración o formato)
+#   "ERROR HTTP 000"                            → el manager no llega a THREATFEED_HOST
+#   "ERROR: no se pudo leer el JSON de entrada" → falta python3 en el manager
+#   Nada en el log                              → el comando no existe en ar.conf (ver punto 0)
+#                                                 o la API no lo envió: grep execd /var/ossec/logs/ossec.log
+
+# La IP/dominio aparece en el Threat Feed al momento; en la lista CDB de Wazuh
+# (ips_atacantes / dominios_bloqueados) en la siguiente sincronización (cron 3:00 / 3:30)
+# o al lanzar a mano sync_ips_atacantes.sh / sync_dominios_bloqueados.sh.
+
+
+# ── 5. PROBAR EL SCRIPT SIN LA API ────────────────────────────────────────────
+# El mismo JSON que le pasa wazuh-execd (útil para descartar problemas del script):
+
+/var/ossec/active-response/bin/threatfeed-add-ip.sh <<'EOF'
+{"version":1,"command":"add","parameters":{"extra_args":["203.0.113.10","1h","prueba manual"],"alert":{}}}
+EOF
+
+/var/ossec/active-response/bin/threatfeed-add-domain.sh <<'EOF'
+{"version":1,"command":"add","parameters":{"extra_args":["phishing.example.net"],"alert":{}}}
+EOF

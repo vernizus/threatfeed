@@ -1,0 +1,11 @@
+docker cp sync_ips_atacantes.sh multi-node-wazuh.worker-1:/var/ossec/active-response/bin/
+
+docker cp sync_ips_atacantes.sh multi-node-wazuh.master-1:/var/ossec/active-response/bin/
+
+docker cp threatfeed-add-domain.sh multi-node-wazuh.worker-1:/var/ossec/active-response/bin/
+
+docker cp threatfeed-add-domain.sh multi-node-wazuh.master-1:/var/ossec/active-response/bin/
+
+docker cp threatfeed-add-ip.sh multi-node-wazuh.worker-1:/var/ossec/active-response/bin/
+
+docker cp threatfeed-add-ip.sh multi-node-wazuh.master-1:/var/ossec/active-response/bin/

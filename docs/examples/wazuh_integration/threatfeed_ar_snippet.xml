@@ -13,27 +13,37 @@
          GET /feed/ip/active → escribe /var/ossec/etc/lists/ips_atacantes → wazuh-control reload
     5. Regla 100202: próxima petición de IP conocida → match → firewall-drop 24h
 
+  ALTA MANUAL por la API de Wazuh (mismos scripts, con argumentos):
+    PUT /active-response?agents_list=000
+    {"command": "threatfeed-add-ip0", "arguments": ["1.2.3.4", "24h", "comentario"]}
+    Detalle en api_threatfeed.txt.
+
   CONFIGURACION — /var/ossec/etc/threatfeed.conf:
     THREATFEED_HOST="http://<nombre-servicio-docker>:8000"
     THREATFEED_API_KEY="<clave>"
     THREATFEED_DEDUP_WINDOW="300"
 
   DESPLIEGUE:
-    cp threatfeed-add-ip.sh     /var/ossec/active-response/bin/
-    cp threatfeed-add-domain.sh /var/ossec/active-response/bin/
-    cp sync_ips_atacantes.sh    /var/ossec/active-response/bin/
+    cp threatfeed-add-ip.sh          /var/ossec/active-response/bin/
+    cp threatfeed-add-domain.sh      /var/ossec/active-response/bin/
+    cp sync_ips_atacantes.sh         /var/ossec/active-response/bin/
+    cp sync_dominios_bloqueados.sh   /var/ossec/active-response/bin/
     chmod 750  /var/ossec/active-response/bin/threatfeed-add-ip.sh
     chmod 750  /var/ossec/active-response/bin/threatfeed-add-domain.sh
     chmod 750  /var/ossec/active-response/bin/sync_ips_atacantes.sh
+    chmod 750  /var/ossec/active-response/bin/sync_dominios_bloqueados.sh
     chown root:wazuh /var/ossec/active-response/bin/threatfeed-add-ip.sh
     chown root:wazuh /var/ossec/active-response/bin/threatfeed-add-domain.sh
     chown root:wazuh /var/ossec/active-response/bin/sync_ips_atacantes.sh
+    chown root:wazuh /var/ossec/active-response/bin/sync_dominios_bloqueados.sh
     chmod 640  /var/ossec/etc/threatfeed.conf
     chown root:wazuh /var/ossec/etc/threatfeed.conf
 
   CRON en el HOST — /etc/cron.d/threatfeed-sync:
-    0 3 * * * root docker exec wazuh-manager \
+    0  3 * * * root docker exec wazuh-manager \
         /var/ossec/active-response/bin/sync_ips_atacantes.sh
+    30 3 * * * root docker exec wazuh-manager \
+        /var/ossec/active-response/bin/sync_dominios_bloqueados.sh
   =============================================================================
 -->
 
