@@ -110,5 +110,7 @@ docker exec "$MANAGER" tail -5 /var/ossec/logs/active-responses.log
 
 En instalación en host, los mismos comandos sin `docker exec "$MANAGER"`.
 
+Validación completa paso a paso (host, single-node y multi-node): ver `validacion.md`.
+
 Siguientes pasos (snippet de `ossec.conf`, cron de sincronización):
 ver `threatfeed_ar_snippet.xml` y `../../wazuh-integration.md`.
