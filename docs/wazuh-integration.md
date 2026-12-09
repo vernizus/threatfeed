@@ -58,7 +58,7 @@ permisos dentro del contenedor:
 docker cp threatfeed-add-ip.sh <contenedor_manager>:/var/ossec/active-response/bin/
 docker exec <contenedor_manager> chown root:wazuh /var/ossec/active-response/bin/threatfeed-add-ip.sh
 docker exec <contenedor_manager> chmod 750 /var/ossec/active-response/bin/threatfeed-add-ip.sh
-# igual para threatfeed-add-domain.sh. Multi-node: ver examples/wazuh_integration/docker_multinode.txt
+# igual para threatfeed-add-domain.sh. Bucles para host, single-node y multi-node: ver examples/wazuh_integration/despliegue.md
 ```
 
 > **Si adaptas los scripts:** leer la alerta con `read -r`, nunca con `cat` (ni `jq`/`python`
