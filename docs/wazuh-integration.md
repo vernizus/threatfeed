@@ -50,6 +50,21 @@ chown root:wazuh /var/ossec/active-response/bin/threatfeed-add-ip.sh
 chown root:wazuh /var/ossec/active-response/bin/threatfeed-add-domain.sh
 ```
 
+**wazuh-docker:** `active-response/bin` es un **volumen** (`single-node_wazuh_active_response`
+en single-node), no un bind mount de `config/`. Copiar los scripts con `docker cp` y ajustar
+permisos dentro del contenedor:
+
+```bash
+docker cp threatfeed-add-ip.sh <contenedor_manager>:/var/ossec/active-response/bin/
+docker exec <contenedor_manager> chown root:wazuh /var/ossec/active-response/bin/threatfeed-add-ip.sh
+docker exec <contenedor_manager> chmod 750 /var/ossec/active-response/bin/threatfeed-add-ip.sh
+# igual para threatfeed-add-domain.sh. Multi-node: ver examples/wazuh_integration/docker_multinode.txt
+```
+
+> **Si adaptas los scripts:** leer la alerta con `read -r`, nunca con `cat` (ni `jq`/`python`
+> leyendo stdin hasta el final). `wazuh-execd` envía una línea JSON por stdin pero **no cierra
+> stdin**; con `cat` el script se cuelga y bloquea la cola `execq` de **todas** las active responses.
+
 ### 2. Crear el fichero de configuración
 
 ```bash
@@ -161,6 +176,26 @@ Si ningún campo contiene un dominio válido, el script loguea el campo que falt
 ```bash
 ls -lha /var/ossec/active-response/bin/threatfeed-add-*.sh
 # Debe ser: -rwxr-x--- root wazuh
+```
+
+### Scripts colgados / `(1321): Error communicating with queue 'queue/alerts/execq'`
+
+Un script de AR que no termina bloquea `wazuh-execd` y ninguna AR se ejecuta.
+
+```bash
+ps -eo pid,etime,cmd | grep active-response   # ningún proceso debe durar más de unos segundos
+```
+
+Causa típica: el script lee stdin hasta EOF (`cat`), y execd no cierra stdin. Los scripts
+incluidos usan `read -r`. Matar el proceso colgado y actualizar el script.
+
+Prueba local manteniendo stdin abierto como hace execd (IPs de documentación, API de pruebas):
+
+```bash
+A='{"version":1,"command":"add","parameters":{"extra_args":[],"alert":{"rule":{"id":"100202","level":10},"data":{"srcip":"203.0.113.11"}}}}'
+exec 3< <(echo "$A"; sleep 60)
+timeout 20 bash threatfeed-add-ip.sh <&3; echo "exit=$?"   # 124 = colgado
+exec 3<&-
 ```
 
 ### HTTP 401 en el log
