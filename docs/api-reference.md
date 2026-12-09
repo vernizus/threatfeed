@@ -234,6 +234,22 @@ curl -X POST http://localhost:8000/api/feed \
   }'
 ```
 
+Dominio:
+
+```bash
+curl -X POST http://localhost:8000/api/feed \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "element": "phishing.example.net",
+    "data_type": "domain",
+    "entry_type": "temporary",
+    "duration_seconds": 3600,
+    "source": "manual",
+    "comment": "Phishing reportado"
+  }'
+```
+
 ```json
 {
   "element": "1.2.3.4",
